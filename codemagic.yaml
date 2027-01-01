@@ -6,9 +6,11 @@ workflows:
     environment:
       xcode: latest
     scripts:
-      - name: Install dependencies and run setup
+      - name: Install Metal Toolchain and dependencies
         script: |
           set -e
+          xcodebuild -downloadComponent MetalToolchain
+          xcrun metal --version
           command -v cmake >/dev/null 2>&1 || brew install cmake
           command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
           git submodule update --init --recursive || true
@@ -23,10 +25,12 @@ workflows:
             -configuration Release \
             -sdk iphoneos \
             -archivePath "$CM_BUILD_DIR/build.xcarchive" \
+            -jobs 4 \
             archive \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+            CODE_SIGN_IDENTITY="" \
+            SWIFT_COMPILATION_MODE=singlefile
 
           APP_PATH=$(find "$CM_BUILD_DIR/build.xcarchive/Products/Applications" -name "*.app" | head -n 1)
           if [ -z "$APP_PATH" ]; then
