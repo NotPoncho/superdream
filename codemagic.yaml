@@ -6,20 +6,35 @@ workflows:
     environment:
       xcode: latest
     scripts:
-      - name: Detect project and build unsigned archive
+      - name: Detect or generate Xcode project and build unsigned archive
         script: |
           set -e
-          WORKSPACE=$(find . -maxdepth 2 -name "*.xcworkspace" ! -path "*xcodeproj*" | head -n 1)
-          PROJECT=$(find . -maxdepth 2 -name "*.xcodeproj" | head -n 1)
+          
+          # If a project.yml exists and no .xcodeproj is found, generate it with XcodeGen
+          PROJECT=$(find . -name "*.xcodeproj" -not -path "*/.*" | head -n 1)
+          if [ -z "$PROJECT" ]; then
+            PROJECT_YML=$(find . -name "project.yml" -not -path "*/.*" | head -n 1)
+            if [ -n "$PROJECT_YML" ]; then
+              echo "Found $PROJECT_YML — installing XcodeGen and generating project..."
+              brew install xcodegen
+              (cd "$(dirname "$PROJECT_YML")" && xcodegen generate)
+            fi
+          fi
+
+          WORKSPACE=$(find . -name "*.xcworkspace" ! -path "*xcodeproj*" -not -path "*/.*" | head -n 1)
+          PROJECT=$(find . -name "*.xcodeproj" -not -path "*/.*" | head -n 1)
 
           if [ -n "$WORKSPACE" ]; then
+            echo "Building workspace: $WORKSPACE"
             SCHEME=$(xcodebuild -list -workspace "$WORKSPACE" | awk '/Schemes:/{getline; gsub(/^[ \t]+/, ""); print; exit}')
             xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release -sdk iphoneos -archivePath "$CM_BUILD_DIR/build.xcarchive" archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
           elif [ -n "$PROJECT" ]; then
+            echo "Building project: $PROJECT"
             SCHEME=$(xcodebuild -list -project "$PROJECT" | awk '/Schemes:/{getline; gsub(/^[ \t]+/, ""); print; exit}')
             xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release -sdk iphoneos -archivePath "$CM_BUILD_DIR/build.xcarchive" archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
           else
-            echo "No .xcworkspace or .xcodeproj found."
+            echo "Still no .xcworkspace, .xcodeproj, or project.yml found. Repo files:"
+            find . -maxdepth 3 -not -path "*/.*"
             exit 1
           fi
       - name: Package unsigned IPA
