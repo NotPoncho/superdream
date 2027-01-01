@@ -6,35 +6,35 @@ workflows:
     environment:
       xcode: latest
     scripts:
-      - name: Install XcodeGen and run build.py
+      - name: Install dependencies and run setup
         script: |
           set -e
-          brew install xcodegen
-          cd ios/Console
-          python3 build.py
+          command -v cmake >/dev/null 2>&1 || brew install cmake
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+          git submodule update --init --recursive || true
+          chmod +x ./setup
+          ./setup
       - name: Build unsigned archive and package IPA
         script: |
           set -e
-          PROJECT=$(find . -name "*.xcodeproj" -not -path "*/.*" | head -n 1)
-          if [ -z "$PROJECT" ]; then
-            echo "No .xcodeproj found."
-            exit 1
-          fi
-
-          echo "Available schemes:"
-          xcodebuild -list -project "$PROJECT"
-
-          SCHEME=$(xcodebuild -list -json -project "$PROJECT" | python3 -c "import json,sys; s=json.load(sys.stdin).get('project',{}).get('schemes',[]); p=[x for x in ['Superdream','superdream','Console','console'] if x in s]; f=[x for x in s if not any(k in x.lower() for k in ['test','ui','kit','lib','core'])]; print((p or f or s)[0] if s else '')")
-
-          echo "Selected scheme: $SCHEME"
-          xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release -sdk iphoneos -archivePath "$CM_BUILD_DIR/build.xcarchive" archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          xcodebuild \
+            -project ios/superdream.xcodeproj \
+            -scheme superdream \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath "$CM_BUILD_DIR/build.xcarchive" \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
 
           APP_PATH=$(find "$CM_BUILD_DIR/build.xcarchive/Products/Applications" -name "*.app" | head -n 1)
           if [ -z "$APP_PATH" ]; then
-            echo "No .app bundle found in archive for scheme '$SCHEME'."
+            echo "No .app bundle found in archive."
             exit 1
           fi
 
+          rm -rf Payload
           mkdir -p Payload
           cp -r "$APP_PATH" Payload/
           zip -r "$CM_BUILD_DIR/superdream-unsigned.ipa" Payload
