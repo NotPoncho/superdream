@@ -6,47 +6,35 @@ workflows:
     environment:
       xcode: latest
     scripts:
-      - name: Detect or generate Xcode project and build unsigned archive
+      - name: Run custom iOS build script
         script: |
           set -e
-          
-          # If a project.yml exists and no .xcodeproj is found, generate it with XcodeGen
-          PROJECT=$(find . -name "*.xcodeproj" -not -path "*/.*" | head -n 1)
-          if [ -z "$PROJECT" ]; then
-            PROJECT_YML=$(find . -name "project.yml" -not -path "*/.*" | head -n 1)
-            if [ -n "$PROJECT_YML" ]; then
-              echo "Found $PROJECT_YML — installing XcodeGen and generating project..."
-              brew install xcodegen
-              (cd "$(dirname "$PROJECT_YML")" && xcodegen generate)
-            fi
-          fi
-
-          WORKSPACE=$(find . -name "*.xcworkspace" ! -path "*xcodeproj*" -not -path "*/.*" | head -n 1)
-          PROJECT=$(find . -name "*.xcodeproj" -not -path "*/.*" | head -n 1)
-
-          if [ -n "$WORKSPACE" ]; then
-            echo "Building workspace: $WORKSPACE"
-            SCHEME=$(xcodebuild -list -workspace "$WORKSPACE" | awk '/Schemes:/{getline; gsub(/^[ \t]+/, ""); print; exit}')
-            xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release -sdk iphoneos -archivePath "$CM_BUILD_DIR/build.xcarchive" archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
-          elif [ -n "$PROJECT" ]; then
-            echo "Building project: $PROJECT"
-            SCHEME=$(xcodebuild -list -project "$PROJECT" | awk '/Schemes:/{getline; gsub(/^[ \t]+/, ""); print; exit}')
-            xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release -sdk iphoneos -archivePath "$CM_BUILD_DIR/build.xcarchive" archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
-          else
-            echo "Still no .xcworkspace, .xcodeproj, or project.yml found. Repo files:"
-            find . -maxdepth 3 -not -path "*/.*"
+          cd ios/Console
+          echo "--- Running build.py ---"
+          python3 build.py || {
+            echo "--- build.py failed; showing script usage/help ---"
+            python3 build.py --help || true
             exit 1
-          fi
+          }
       - name: Package unsigned IPA
         script: |
           set -e
-          APP_PATH=$(find "$CM_BUILD_DIR/build.xcarchive/Products/Applications" -name "*.app" | head -n 1)
+          # Check if build.py already created an .ipa
+          EXISTING_IPA=$(find . -name "*.ipa" | head -n 1)
+          if [ -n "$EXISTING_IPA" ]; then
+            echo "Found built IPA: $EXISTING_IPA"
+            cp "$EXISTING_IPA" "$CM_BUILD_DIR/superdream-unsigned.ipa"
+            exit 0
+          fi
+
+          # Otherwise, look for a .app bundle and zip it into an IPA
+          APP_PATH=$(find . -name "*.app" | head -n 1)
           if [ -z "$APP_PATH" ]; then
-            echo "No .app bundle found in archive."
+            echo "No .ipa or .app bundle found after running build.py."
             exit 1
           fi
           mkdir -p Payload
           cp -r "$APP_PATH" Payload/
-          zip -r superdream-unsigned.ipa Payload
+          zip -r "$CM_BUILD_DIR/superdream-unsigned.ipa" Payload
     artifacts:
       - superdream-unsigned.ipa
