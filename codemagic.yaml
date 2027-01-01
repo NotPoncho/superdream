@@ -15,34 +15,23 @@ workflows:
       - name: Build unsigned archive and package IPA
         script: |
           set -e
-          # Check if build.py already created an .ipa
-          EXISTING_IPA=$(find . -name "*.ipa" | head -n 1)
-          if [ -n "$EXISTING_IPA" ]; then
-            echo "Found built IPA: $EXISTING_IPA"
-            cp "$EXISTING_IPA" "$CM_BUILD_DIR/superdream-unsigned.ipa"
-            exit 0
-          fi
-
-          # Locate the generated Xcode project and archive it unsigned
-          WORKSPACE=$(find . -name "*.xcworkspace" ! -path "*xcodeproj*" -not -path "*/.*" | head -n 1)
           PROJECT=$(find . -name "*.xcodeproj" -not -path "*/.*" | head -n 1)
-
-          if [ -n "$WORKSPACE" ]; then
-            echo "Building workspace: $WORKSPACE"
-            SCHEME=$(xcodebuild -list -workspace "$WORKSPACE" | awk '/Schemes:/{getline; gsub(/^[ \t]+/, ""); print; exit}')
-            xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release -sdk iphoneos -archivePath "$CM_BUILD_DIR/build.xcarchive" archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
-          elif [ -n "$PROJECT" ]; then
-            echo "Building project: $PROJECT"
-            SCHEME=$(xcodebuild -list -project "$PROJECT" | awk '/Schemes:/{getline; gsub(/^[ \t]+/, ""); print; exit}')
-            xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release -sdk iphoneos -archivePath "$CM_BUILD_DIR/build.xcarchive" archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
-          else
-            echo "No .xcworkspace or .xcodeproj found after running build.py."
+          if [ -z "$PROJECT" ]; then
+            echo "No .xcodeproj found."
             exit 1
           fi
 
+          echo "Available schemes:"
+          xcodebuild -list -project "$PROJECT"
+
+          SCHEME=$(xcodebuild -list -json -project "$PROJECT" | python3 -c "import json,sys; s=json.load(sys.stdin).get('project',{}).get('schemes',[]); p=[x for x in ['Superdream','superdream','Console','console'] if x in s]; f=[x for x in s if not any(k in x.lower() for k in ['test','ui','kit','lib','core'])]; print((p or f or s)[0] if s else '')")
+
+          echo "Selected scheme: $SCHEME"
+          xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release -sdk iphoneos -archivePath "$CM_BUILD_DIR/build.xcarchive" archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
           APP_PATH=$(find "$CM_BUILD_DIR/build.xcarchive/Products/Applications" -name "*.app" | head -n 1)
           if [ -z "$APP_PATH" ]; then
-            echo "No .app bundle found in archive."
+            echo "No .app bundle found in archive for scheme '$SCHEME'."
             exit 1
           fi
 
